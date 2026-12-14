@@ -1,8 +1,10 @@
-// Ember Banner — a complete turn-based tactics battle on a sky island.
-// Six sky-guards (knight, cavalry, archer, mage, healer, spearman) defend the
-// Ember Banner against cinder golems led by the Magma Titan. Terrain changes
-// movement cost, defence and evasion; every attack shows a forecast first;
-// enemies run a real target-seeking AI. Canvas only, no assets, no network.
+// Ember Banner — a three-chapter turn-based tactics campaign on a sky island.
+// Six sky-guards (knight, cavalry, archer, mage, healer, spearman) defend a
+// village, force a river crossing, then face the Magma Titan in its bastion.
+// Terrain changes movement cost, defence and evasion; every attack shows a
+// forecast first; flanking, a danger-zone overlay and undo-move reward
+// planning; enemies run a real target-seeking AI. Canvas only, no assets,
+// no network, no libraries — everything is generated in code.
 
 const W = 1280, H = 720;
 const COLS = 12, ROWS = 8, TILE = 68;
@@ -39,17 +41,105 @@ const TERRAIN = {
   T:   { name: 'Bastion', cost: 1,  def: 2, avoid: 20, blurb: '+2 DEF, +20 avoid, heals 3' },
   V:   { name: 'Village', cost: 1,  def: 1, avoid: 10, blurb: '+1 DEF, heals 2' },
 };
-const MAP = [
-  '....FF..R.MM',
-  '..F....FR.MT',
-  '.H..FF.B....',
-  '....F...R.F.',
-  '..FF....R...',
-  '.H...FF.B..F',
-  '....F...R.M.',
-  '..F....FR.V.',
+// ---------- the campaign: three chapters, three maps, three objectives ----
+// win: 'defend'  rout the raiders, or still be standing after surviveTurns
+//      'crossing' rout the host, or seize a bastion tile on the far bank
+//      'boss'    bring down the Magma Titan (its guards may still stand)
+const CHAPTERS = [
+  {
+    name: 'Ember Village',
+    objective: 'Defeat all raiders — or survive 6 turns',
+    story: [
+      'Cinder raiders ford the river at dawn, torches lit for the village.',
+      'Hold the west bank, guards. The banner does not fall today.',
+    ],
+    win: 'defend', surviveTurns: 6,
+    map: [
+      '....FF..R.MM',
+      '..F....FR.M.',
+      '.H.VFF.B....',
+      '....F...R.F.',
+      '..V.....R...',
+      '.H...FF.B..F',
+      '....F...R.M.',
+      '..F....FR...',
+    ],
+    starts: [[1, 3], [0, 5], [1, 1], [0, 2], [0, 4], [2, 4]],
+    foes: [
+      ['golem', 'Golem A', 9, 3, 2], ['imp', 'Imp A', 10, 5, 2],
+      ['imp', 'Imp B', 9, 6, 2], ['brute', 'Brute', 10, 2, 2],
+      ['hexer', 'Hexer', 11, 4, 2], ['golem', 'Golem B', 9, 1, 3],
+      ['imp', 'Imp C', 11, 6, 3],
+    ],
+    reinforce: {
+      after: 3, msg: 'More imps splash across the south ford!',
+      spawns: [['imp', 'Ford Imp', 11, 7, 3], ['imp', 'Ford Imp', 10, 7, 3]],
+    },
+  },
+  {
+    name: 'The Cinder Ford',
+    objective: 'Rout the host — or seize the far bastion',
+    story: [
+      'A wide, fast river. Two plank bridges, both watched by golems.',
+      'Force a crossing and plant the banner on the far bastion.',
+    ],
+    win: 'crossing',
+    map: [
+      '..F..RR..F.M',
+      '.H...RR.F...',
+      '....FBB..H..',
+      '..F..RR...FT',
+      '.H...RR..F.T',
+      '....FBB..M..',
+      '..F..RR.F...',
+      '.H...RR..F.V',
+    ],
+    starts: [[2, 3], [1, 5], [2, 1], [1, 2], [1, 4], [3, 4]],
+    foes: [
+      ['golem', 'Bridge Golem', 8, 2, 3], ['imp', 'Imp A', 9, 5, 3],
+      ['brute', 'Brute', 9, 3, 3], ['hexer', 'Hexer', 10, 1, 3],
+      ['golem', 'Golem B', 8, 6, 3], ['imp', 'Imp B', 10, 6, 3],
+      ['imp', 'Imp C', 8, 1, 3], ['golem', 'Bastion Golem', 10, 4, 3],
+    ],
+    reinforce: {
+      after: 4, msg: 'Imps drop from the cliffs on both flanks!',
+      spawns: [['imp', 'Cliff Imp', 11, 0, 3], ['imp', 'Cliff Imp', 11, 7, 3]],
+    },
+  },
+  {
+    name: 'Heart of the Bastion',
+    objective: 'Defeat the MAGMA TITAN',
+    story: [
+      'Beyond the ford, the Titan waits in a ring of crags and old stone.',
+      'End it here, and the island breathes again.',
+    ],
+    win: 'boss',
+    map: [
+      'M...FF....M.',
+      '.F..M...M.F.',
+      '..H....F..H.',
+      '....F..T....',
+      '..F....T..F.',
+      '.H..M....M..',
+      '...F....F.H.',
+      'M....FF....M',
+    ],
+    starts: [[1, 3], [0, 5], [1, 1], [0, 2], [0, 4], [2, 4]],
+    foes: [
+      ['brute', 'Brute', 9, 2, 3], ['golem', 'Golem A', 9, 4, 3],
+      ['hexer', 'Hexer', 11, 1, 3], ['imp', 'Imp A', 10, 6, 3],
+      ['imp', 'Imp B', 11, 5, 3], ['golem', 'Golem B', 8, 6, 3],
+      ['titan', 'MAGMA TITAN', 10, 3, 5],
+    ],
+    reinforce: {
+      after: 3, msg: 'Ash imps crawl over the bastion rim!',
+      spawns: [['imp', 'Rim Imp', 11, 7, 3], ['imp', 'Rim Imp', 11, 0, 3]],
+    },
+  },
 ];
-const terrainAt = (x, y) => TERRAIN[MAP[y][x]];
+let curMap = CHAPTERS[0].map;
+const chapter = () => CHAPTERS[chapterIdx];
+const terrainAt = (x, y) => TERRAIN[curMap[y][x]];
 
 // ---------- classes ---------------------------------------------------------
 // rng: [min, max] attack range. Every class also owns one signature ability
@@ -91,7 +181,16 @@ const CLASSES = {
 };
 
 // ---------- game state ------------------------------------------------------
-let screen = 'title';            // title | battle | victory | defeat
+let screen = 'title';            // title | intro | battle | chapterclear | victory | defeat
+let chapterIdx = 0;              // 0..2 into CHAPTERS
+let party = [];                  // the six guards, carried between chapters
+let partySnapshot = null;        // party state at chapter start (for retries)
+let campaign = { turns: 0, kills: 0, losses: 0, heals: 0, damage: 0 };
+let chapterCounted = false;      // campaign totals added exactly once
+let defendHeld = false;          // chapter 1 survived to dawn
+let showDanger = false;          // enemy danger-zone overlay (G / Tab)
+let dangerCache = { sig: '', tiles: new Set() };
+let undoInfo = null;             // {unit, x, y} before its last move
 let units = [];
 let turnNo = 1;
 let phase = 'player';            // player | enemy | anim
@@ -130,33 +229,90 @@ function makeUnit(id, cls, name, side, x, y, level) {
   };
 }
 
-function setupBattle() {
-  units = [
-    makeUnit(1, 'knight',  'Ser Alden', 'player', 1, 3, 3),
-    makeUnit(2, 'cavalry', 'Wren',      'player', 0, 5, 3),
-    makeUnit(3, 'archer',  'Talia',     'player', 1, 1, 3),
-    makeUnit(4, 'mage',    'Orin',      'player', 0, 2, 3),
-    makeUnit(5, 'healer',  'Mira',      'player', 0, 4, 3),
-    makeUnit(6, 'spear',   'Bram',      'player', 2, 4, 3),
-    makeUnit(11, 'golem',  'Golem A',   'enemy', 9, 3, 3),
-    makeUnit(12, 'imp',    'Imp A',     'enemy', 10, 5, 3),
-    makeUnit(13, 'imp',    'Imp B',     'enemy', 9, 6, 2),
-    makeUnit(14, 'brute',  'Brute',     'enemy', 10, 2, 3),
-    makeUnit(15, 'hexer',  'Hexer',     'enemy', 11, 4, 3),
-    makeUnit(16, 'golem',  'Golem B',   'enemy', 9, 1, 2),
-    makeUnit(17, 'imp',    'Imp C',     'enemy', 11, 6, 2),
-    makeUnit(18, 'titan',  'MAGMA TITAN', 'enemy', 11, 1, 5),
+function freshParty() {
+  return [
+    makeUnit(1, 'knight', 'Ser Alden', 'player', 1, 3, 3),
+    makeUnit(2, 'cavalry', 'Wren', 'player', 0, 5, 3),
+    makeUnit(3, 'archer', 'Talia', 'player', 1, 1, 3),
+    makeUnit(4, 'mage', 'Orin', 'player', 0, 2, 3),
+    makeUnit(5, 'healer', 'Mira', 'player', 0, 4, 3),
+    makeUnit(6, 'spear', 'Bram', 'player', 2, 4, 3),
   ];
-  if (hardMode) for (const u of units) if (u.side === 'enemy') { u.maxHp += 6; u.hp += 6; u.atk += 2; }
+}
+
+const snapshotParty = () => party.map(u => ({
+  hp: u.hp, maxHp: u.maxHp, atk: u.atk, def: u.def,
+  level: u.level, xp: u.xp, alive: u.alive,
+}));
+
+function restoreParty(snap) {
+  party.forEach((u, i) => Object.assign(u, snap[i]));
+}
+
+// Lay out one chapter: party on its start tiles, foes from the roster.
+// carry=true applies the between-chapter rest: the wounded mend half their
+// max HP and the fallen rise again at 30% — levels and XP always carry.
+function enterChapter(idx, carry) {
+  chapterIdx = idx;
+  const ch = chapter();
+  curMap = ch.map;
+  if (!party.length) party = freshParty();
+  party.forEach((u, i) => {
+    if (carry) {
+      if (!u.alive) { u.alive = true; u.hp = Math.ceil(u.maxHp * 0.3); }
+      else u.hp = Math.min(u.maxHp, u.hp + Math.ceil(u.maxHp * 0.5));
+    }
+    u.x = u.px = ch.starts[i][0];
+    u.y = u.py = ch.starts[i][1];
+    u.acted = false; u.moved = false; u.moveDist = 0;
+    u.cd = 0; u.guard = 0; u.charge = false; u.flash = 0; u.lunge = 0;
+  });
+  const foes = ch.foes.map((f, i) => makeUnit(11 + i, f[0], f[1], 'enemy', f[2], f[3], f[4]));
+  if (hardMode) for (const u of foes) { u.maxHp += 6; u.hp += 6; u.atk += 2; }
+  units = [...party, ...foes];
   turnNo = 1; phase = 'player'; selected = null; mode = 'idle';
   forecast = null; particles = []; floaters = []; projectiles = [];
   stats = { kills: 0, losses: 0, heals: 0, damage: 0 };
-  reinforced = false; busy = false;
-  logLines = ['The golems cross the river. Hold the island, guards!'];
-  cursor = { x: 1, y: 3 };
+  reinforced = false; busy = false; undoInfo = null;
+  chapterCounted = false; defendHeld = false;
+  dangerCache = { sig: '', tiles: new Set() };
+  logLines = ['Chapter ' + (idx + 1) + ': ' + ch.name + ' — ' + ch.objective + '.'];
+  cursor = { x: party[0].x, y: party[0].y };
+  partySnapshot = snapshotParty();
+  screen = 'intro';
+  banner = null;
+  announce('Chapter ' + (idx + 1) + ' of 3: ' + ch.name + '. Objective: ' + ch.objective + '.');
+}
+
+function beginChapter() {
   screen = 'battle';
-  showBanner('TURN 1', 'Player phase — defeat the MAGMA TITAN');
-  announce('Battle started. Objective: defeat the Magma Titan.');
+  showBanner('CHAPTER ' + (chapterIdx + 1), chapter().name + ' — ' + chapter().objective);
+  sfx('phase');
+  announce('Battle started. Objective: ' + chapter().objective + '.');
+}
+
+function startCampaign() {
+  party = freshParty();
+  campaign = { turns: 0, kills: 0, losses: 0, heals: 0, damage: 0 };
+  enterChapter(0, false);
+}
+
+// Defeat retries only the current chapter, party restored to how it
+// entered — no replaying earlier chapters, no double-counted totals.
+function retryChapter() {
+  if (partySnapshot) restoreParty(partySnapshot);
+  enterChapter(chapterIdx, false);
+}
+
+function nextChapter() {
+  enterChapter(chapterIdx + 1, true);
+}
+
+// Legacy entry point (title staging, smoke tests): a fresh campaign,
+// straight into the first battle.
+function setupBattle() {
+  startCampaign();
+  beginChapter();
 }
 
 const unitAt = (x, y) => units.find(u => u.alive && u.x === x && u.y === y) || null;
@@ -220,6 +376,30 @@ function threatTiles(unit, reach) {
   return out;
 }
 
+// Danger zone: every tile any living enemy could strike next turn —
+// its full movement range extended by its attack range. Cached against
+// unit positions so the overlay costs nothing per frame.
+function dangerTiles() {
+  const sig = units.filter(u => u.alive).map(u => u.id + ':' + u.x + ',' + u.y).join('|');
+  if (dangerCache.sig === sig) return dangerCache.tiles;
+  const out = new Set();
+  for (const foe of aliveOf('enemy')) {
+    for (const node of reachable(foe).values()) {
+      for (let dx = -foe.rng[1]; dx <= foe.rng[1]; dx++) {
+        for (let dy = -foe.rng[1]; dy <= foe.rng[1]; dy++) {
+          const d = Math.abs(dx) + Math.abs(dy);
+          if (d < foe.rng[0] || d > foe.rng[1]) continue;
+          const x = node.x + dx, y = node.y + dy;
+          if (inBoard(x, y)) out.add(key(x, y));
+        }
+      }
+      out.add(key(node.x, node.y));
+    }
+  }
+  dangerCache = { sig, tiles: out };
+  return out;
+}
+
 function targetsFrom(unit, x, y, kind) {
   const foeSide = unit.side === 'player' ? 'enemy' : 'player';
   if (kind === 'heal') {
@@ -240,7 +420,20 @@ function targetsFrom(unit, x, y, kind) {
 }
 
 // ---------- combat maths ----------------------------------------------------
-function strikeProfile(att, def, kind) {
+// Flanking: an ally standing on the tile directly opposite the attacker,
+// across the defender, pins the foe between two guards — +15 HIT, +2 DMG.
+// Works for both sides, so the enemy AI hunts flanks too. `from` lets the
+// AI score a strike from a tile it has not moved to yet.
+function flankPartner(att, def, from) {
+  const ax = from ? from.x : att.x, ay = from ? from.y : att.y;
+  const ox = def.x + Math.sign(def.x - ax);
+  const oy = def.y + Math.sign(def.y - ay);
+  if (!inBoard(ox, oy) || (ox === ax && oy === ay)) return null;
+  const ally = unitAt(ox, oy);
+  return ally && ally !== att && ally.side === att.side ? ally : null;
+}
+
+function strikeProfile(att, def, kind, from) {
   const terr = terrainAt(def.x, def.y);
   let atk = att.atk;
   let crit = att.crit;
@@ -255,9 +448,10 @@ function strikeProfile(att, def, kind) {
   if (att.cls === 'mage' && def.cls === 'titan') atk += 2;
   const guardBonus = def.guard > 0 ? 5 : 0;
   const soaked = def.def + guardBonus + (pierce ? 0 : terr.def);
-  const dmg = Math.max(1, atk - soaked + ri(0, 2) - 1);
-  const hit = clamp(att.hit - terr.avoid + (att.spd - def.spd) * 2, 35, 99);
-  return { dmg, hit, crit: clamp(crit, 0, 60), pierce };
+  const flanker = flankPartner(att, def, from);
+  const dmg = Math.max(1, atk - soaked + ri(0, 2) - 1) + (flanker ? 2 : 0);
+  const hit = clamp(att.hit - terr.avoid + (att.spd - def.spd) * 2 + (flanker ? 15 : 0), 35, 99);
+  return { dmg, hit, crit: clamp(crit, 0, 60), pierce, flank: !!flanker, flanker };
 }
 
 function buildForecast(att, def, kind) {
@@ -432,19 +626,47 @@ async function resolveHeal(healer, ally, amount, isAbility) {
 function finishAction(unit) {
   unit.acted = true;
   unit.charge = false;
+  if (undoInfo && undoInfo.unit === unit) undoInfo = null;
   if (selected === unit) { selected = null; moveTiles = new Map(); targetTiles = []; }
+}
+
+function chapterWon() {
+  const ch = chapter();
+  if (ch.win === 'boss') { const b = boss(); return !!b && !b.alive; }
+  if (ch.win === 'defend' && defendHeld) return true;
+  if (aliveOf('enemy').length === 0) return true;
+  if (ch.win === 'crossing') {
+    // Banner planted on a far-bank bastion ends the crossing at once.
+    return aliveOf('player').some(u => curMap[u.y][u.x] === 'T');
+  }
+  return false;
 }
 
 function checkEnd() {
   if (screen !== 'battle') return;
-  if (!boss().alive || aliveOf('enemy').length === 0) {
-    screen = 'victory';
-    sfx('win');
-    announce('Victory. The Magma Titan has fallen.');
-  } else if (aliveOf('player').length === 0) {
+  if (aliveOf('player').length === 0) {
     screen = 'defeat';
     sfx('lose');
-    announce('Defeat. The sky-guards have fallen.');
+    announce('Defeat in chapter ' + (chapterIdx + 1) + '. Retry the chapter.');
+    return;
+  }
+  if (!chapterWon()) return;
+  if (!chapterCounted) {
+    chapterCounted = true;
+    campaign.turns += turnNo;
+    campaign.kills += stats.kills;
+    campaign.losses += stats.losses;
+    campaign.heals += stats.heals;
+    campaign.damage += stats.damage;
+  }
+  selected = null; mode = 'idle'; forecast = null; undoInfo = null;
+  sfx('win');
+  if (chapterIdx < CHAPTERS.length - 1) {
+    screen = 'chapterclear';
+    announce('Chapter ' + (chapterIdx + 1) + ' clear: ' + chapter().name + '.');
+  } else {
+    screen = 'victory';
+    announce('Campaign victory. The Magma Titan has fallen.');
   }
 }
 
@@ -478,11 +700,12 @@ function aiPlan(unit) {
     const foes = targetsFrom(unit, node.x, node.y, 'attack');
     const terr = terrainAt(node.x, node.y);
     for (const foe of foes) {
-      const p = strikeProfile(unit, foe, 'attack');
+      const p = strikeProfile(unit, foe, 'attack', node);
       const killBonus = p.dmg >= foe.hp ? 90 : 0;
       const weakBonus = (1 - foe.hp / foe.maxHp) * 34;
+      const flankBonus = p.flank ? 26 : 0;
       const counterRisk = (dist(node, foe) >= foe.rng[0] && dist(node, foe) <= foe.rng[1]) ? 12 : 0;
-      const score = 120 + p.dmg * 3 + killBonus + weakBonus + terr.def * 4 + terr.avoid * 0.2 - counterRisk - node.cost;
+      const score = 120 + p.dmg * 3 + killBonus + weakBonus + flankBonus + terr.def * 4 + terr.avoid * 0.2 - counterRisk - node.cost;
       if (!best || score > best.score) best = { score, node, foe };
     }
     if (!foes.length) {
@@ -517,19 +740,21 @@ async function enemyPhase() {
     await wait(180);
     if (screen !== 'battle') return;
   }
-  // Turn 4: two more imps crawl over the east ridge — keep the pressure on.
-  if (turnNo === 3 && !reinforced && screen === 'battle') {
+  // Each chapter springs one reinforcement wave to keep the pressure on.
+  const wave = chapter().reinforce;
+  if (wave && turnNo === wave.after && !reinforced && screen === 'battle') {
     reinforced = true;
-    for (const [x, y] of [[11, 7], [10, 7]]) {
-      if (!unitAt(x, y)) {
-        const imp = makeUnit(30 + x, 'imp', 'Ridge Imp', 'enemy', x, y, 3);
-        units.push(imp);
-        const c = tileCentre(x, y);
+    wave.spawns.forEach((s, i) => {
+      if (!unitAt(s[2], s[3])) {
+        const foe = makeUnit(40 + i, s[0], s[1], 'enemy', s[2], s[3], s[4]);
+        if (hardMode) { foe.maxHp += 6; foe.hp += 6; foe.atk += 2; }
+        units.push(foe);
+        const c = tileCentre(s[2], s[3]);
         burst(c.x, c.y - 14, ['#ff7a2f', '#ffd23d'], 20, 2.6);
       }
-    }
-    log('Reinforcements! Ash imps scale the east ridge.');
-    showBanner('REINFORCEMENTS', 'Ash imps arrive from the east ridge');
+    });
+    log('Reinforcements! ' + wave.msg);
+    showBanner('REINFORCEMENTS', wave.msg);
     sfx('phase');
     await wait(900);
   }
@@ -538,13 +763,24 @@ async function enemyPhase() {
 
 function startPlayerTurn() {
   turnNo++;
+  // Chapter 1 is a defence: still standing when turn 7 dawns means the
+  // raiders break off and the village holds.
+  const ch = chapter();
+  if (ch.win === 'defend' && turnNo > ch.surviveTurns && screen === 'battle') {
+    turnNo = ch.surviveTurns;
+    log('Dawn breaks — the raiders retreat. The village holds!');
+    defendHeld = true;
+    phase = 'player';
+    checkEnd();
+    return;
+  }
   phase = 'player';
   for (const u of units) {
     u.acted = false; u.moved = false; u.moveDist = 0;
     if (u.cd > 0) u.cd--;
     if (u.guard > 0) u.guard--;
-    if (u.alive && (MAP[u.y][u.x] === 'T' || MAP[u.y][u.x] === 'V')) {
-      const heal = MAP[u.y][u.x] === 'T' ? 3 : 2;
+    if (u.alive && (curMap[u.y][u.x] === 'T' || curMap[u.y][u.x] === 'V')) {
+      const heal = curMap[u.y][u.x] === 'T' ? 3 : 2;
       if (u.hp < u.maxHp) {
         u.hp = Math.min(u.maxHp, u.hp + heal);
         const c = tileCentre(u.x, u.y);
@@ -677,7 +913,7 @@ function drawSkyBackdrop() {
 
 function drawTerrainTile(x, y) {
   const px = BX + x * TILE, py = BY + y * TILE;
-  const ch = MAP[y][x];
+  const ch = curMap[y][x];
   const checker = (x + y) % 2 === 0;
   // base meadow with a soft vertical gradient + checker tint for grid clarity
   const g = ctx.createLinearGradient(px, py, px, py + TILE);
@@ -843,6 +1079,20 @@ function drawTerrainTile(x, y) {
 }
 
 function drawHighlights() {
+  if (showDanger && screen === 'battle') {
+    for (const k of dangerTiles()) {
+      const [x, y] = k.split(',').map(Number);
+      const px = BX + x * TILE, py = BY + y * TILE;
+      ctx.fillStyle = 'rgba(255,38,28,0.30)';
+      ctx.fillRect(px + 1, py + 1, TILE - 2, TILE - 2);
+      ctx.strokeStyle = 'rgba(255,90,70,0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(px + 6, py + TILE - 6);
+      ctx.lineTo(px + TILE - 6, py + 6);
+      ctx.stroke();
+    }
+  }
   if (selected && (mode === 'idle' || mode === 'moved')) {
     const threat = threatTiles(selected, moveTiles);
     for (const k of threat) {
@@ -893,6 +1143,26 @@ function drawHighlights() {
         ctx.stroke();
       }
     }
+  }
+  // flanking pincer: gold rings on the pinned foe and the partner across it
+  if (forecast && forecast.main.flank) {
+    const a = tileCentre(forecast.att.x, forecast.att.y);
+    const d = tileCentre(forecast.def.x, forecast.def.y);
+    const f = tileCentre(forecast.main.flanker.x, forecast.main.flanker.y);
+    ctx.strokeStyle = 'rgba(255,215,106,0.9)';
+    ctx.lineWidth = 3; ctx.setLineDash([7, 6]);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y - 12); ctx.lineTo(f.x, f.y - 12); ctx.stroke();
+    ctx.setLineDash([]);
+    for (const c of [d, f]) {
+      ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 3.4;
+      ctx.beginPath(); ctx.arc(c.x, c.y - 12, 27, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.font = '900 15px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(16,10,32,0.92)';
+    ctx.strokeText('⚑ FLANK!', d.x, d.y - 68);
+    ctx.fillStyle = '#ffd76a';
+    ctx.fillText('⚑ FLANK!', d.x, d.y - 68);
   }
   // cursor frame
   const cxp = BX + cursor.x * TILE, cyp = BY + cursor.y * TILE;
@@ -1226,13 +1496,12 @@ function drawTopBar() {
   ctx.beginPath(); ctx.moveTo(34, 18); ctx.lineTo(34, 58); ctx.stroke();
   shadowText('EMBER BANNER', 76, 39, 27, '#ffd76a', 'left', 800);
   const ready = aliveOf('player').filter(u => !u.acted).length;
-  text('Turn ' + turnNo, 330, 30, 17, '#ffffff', 'left', 800);
-  text(phase === 'player' ? 'PLAYER PHASE' : 'ENEMY PHASE', 330, 51, 13,
+  text('Turn ' + turnNo, 322, 30, 17, '#ffffff', 'left', 800);
+  text((phase === 'player' ? 'PLAYER PHASE' : 'ENEMY PHASE') + ' · ' + ready + ' ready', 322, 51, 12.5,
     phase === 'player' ? '#7dc4ff' : '#ff9a7a', 'left', 800);
-  text('Objective: defeat the MAGMA TITAN', 470, 30, 16, '#ffe9a8', 'left', 750);
-  text('Guards ready ' + ready + '/' + aliveOf('player').length +
-       '   ·   Foes left ' + aliveOf('enemy').length +
-       '   ·   KOs ' + stats.kills, 470, 51, 13.5, '#cfd8ff', 'left', 600);
+  text('Chapter ' + (chapterIdx + 1) + '/3 — ' + chapter().name, 508, 30, 16.5, '#ffe9a8', 'left', 800);
+  text(chapter().objective + '   ·   Foes ' + aliveOf('enemy').length + '   ·   KOs ' + stats.kills,
+    508, 51, 13, '#cfd8ff', 'left', 600);
   const b = boss();
   if (b && b.alive) {
     text('TITAN HP', 1010, 26, 12, '#ffb0a0', 'left', 800);
@@ -1248,7 +1517,7 @@ function drawTopBar() {
 }
 
 function drawTurnOrder(x, y, w) {
-  text('TURN ORDER  ·  by speed', x + 14, y + 16, 13, '#ffd76a', 'left', 850);
+  text('INITIATIVE  ·  speed order  ·  ✓ = acted', x + 14, y + 16, 13, '#ffd76a', 'left', 850);
   const order = units.filter(u => u.alive).slice().sort((a, b) => b.spd - a.spd || a.id - b.id);
   let cx = x + 12;
   const cy = y + 30;
@@ -1361,6 +1630,15 @@ function drawForecastCard(fc, x, y, w) {
     ' DEF, +' + terrainAt(def.x, def.y).avoid + ' avoid.';
   if (fc.splash.length) note += '  Splash hits: ' + fc.splash.map(u => u.name).join(', ') + '.';
   if (main.dmg >= def.hp) note = '☠ This strike can finish ' + def.name + '!  ' + note;
+  if (main.flank) {
+    rr(x + w / 2 - 168, y + 142, 336, 24, 8);
+    ctx.fillStyle = 'rgba(150,100,10,0.85)'; ctx.fill();
+    ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 1.6; ctx.stroke();
+    text('⚑ FLANKING with ' + main.flanker.name + '  ·  +15 HIT  ·  +2 DMG',
+      x + w / 2, y + 155, 13.5, '#fff3d6', 'center', 900);
+    text(note, x + w / 2, y + 180, 12, '#e8e2ff', 'center', 600);
+    return y + 192;
+  }
   text(note, x + w / 2, y + 152, 12.5, '#e8e2ff', 'center', 600);
   return y + 168;
 }
@@ -1415,7 +1693,11 @@ function drawSidePanel() {
       abilityReady ? '★ ' + CLASSES[u.cls].ability : '★ ' + CLASSES[u.cls].ability + ' (' + u.cd + ')',
       () => enterTargetMode('ability'), abilityReady ? 'primary' : 'disabled');
     addButton(PX + 14, y + 54, bw, 38, '⏸ Wait', () => { finishAction(u); sfx('select'); }, 'normal');
-    addButton(PX + 26 + bw, y + 54, bw, 38, '↩ Cancel', () => deselect(), 'normal');
+    if (canUndo()) {
+      addButton(PX + 26 + bw, y + 54, bw, 38, '↩ Undo move (U)', () => undoMove(), 'good');
+    } else {
+      addButton(PX + 26 + bw, y + 54, bw, 38, '↩ Cancel', () => deselect(), 'normal');
+    }
     y += 100;
   } else if (!forecast && screen === 'battle') {
     const hint = phase !== 'player' ? 'Enemy phase — watch the cinder host move.'
@@ -1438,10 +1720,16 @@ function drawSidePanel() {
 
 function drawBottomBar() {
   panel(12, 634, W - 24, 74, 'rgba(20,14,40,0.94)');
-  text('Mouse: select → move → attack      Keys: WASD/arrows cursor · Enter confirm · Esc cancel · E end turn · F attack · H heal · Q ability',
-    28, 656, 14, '#cfd8ff', 'left', 600);
-  text('Forest/hill/bastion: DEF + avoid.  River blocks, bridges cross.  Counterattacks hurt — check the forecast!',
+  text('Mouse: select → move → attack    Keys: WASD cursor · Enter confirm · Esc back · F attack · Q ability · E end turn',
+    28, 656, 13.5, '#cfd8ff', 'left', 600);
+  text('⚑ Flank: ally across the foe = +15 HIT, +2 DMG.   U undo move.   Forest/bastion: DEF + avoid.',
     28, 682, 13, '#9a94b0', 'left', 550);
+  if (screen === 'battle') {
+    addButton(W - 486, 646, 222, 50,
+      showDanger ? '🔴 Danger zone: ON' : '⚪ Danger zone (G)',
+      () => { showDanger = !showDanger; sfx('select'); },
+      showDanger ? 'danger' : 'normal');
+  }
   if (screen === 'battle' && phase === 'player' && !busy) {
     addButton(W - 252, 646, 224, 50, 'END TURN  ⏭', () => endPlayerTurn(), 'primary');
   } else if (screen === 'battle') {
@@ -1555,23 +1843,23 @@ function drawTitle() {
   ctx.beginPath(); ctx.arc(W / 2 - 232, 119 + wave * 0.5, 9, 0, Math.PI * 2); ctx.fill();
 
   shadowText('EMBER BANNER', W / 2 + 30, 140, 92, '#ffd76a', 'center', 800);
-  shadowText('Turn-Based Tactics on a Sky Island', W / 2 + 30, 198, 30, '#ffffff', 'center', 700);
-  text('Six sky-guards. One river crossing. A Magma Titan at the bastion gate.',
+  shadowText('A Three-Chapter Tactics Campaign', W / 2 + 30, 198, 30, '#ffffff', 'center', 700);
+  text('Defend the village. Force the river. Face the Magma Titan.',
     W / 2, 238, 18, '#e8e2ff', 'center', 600);
 
   panel(W / 2 - 330, 268, 660, 196, 'rgba(20,14,42,0.90)');
   const lines = [
-    ['⚔  Command 6 classes', 'knight, cavalry, archer, mage, healer, spearman — each with a signature ability'],
-    ['♜  Terrain matters', 'forest & bastion give DEF + avoid, rivers block, bridges are chokepoints'],
-    ['◎  Forecast every strike', 'damage, hit %, crit % and the counterattack, before you commit'],
-    ['☠  Outsmart the host', 'golems press, imps kite, the Titan hunts your wounded'],
+    ['⚔  3 chapters, 6 classes', 'knight, cavalry, archer, mage, healer, spearman — levels carry between chapters'],
+    ['♜  Terrain & flanking', 'forest & bastion give DEF + avoid; pin a foe between allies for +15 HIT, +2 DMG'],
+    ['◎  Forecast, danger, undo', 'see every strike first, toggle the enemy danger zone (G), undo a move (U)'],
+    ['☠  Outsmart the host', 'golems press, imps kite, the Titan hunts your wounded — and flanks you back'],
   ];
   lines.forEach(([head, body], i) => {
     text(head, W / 2 - 306, 300 + i * 42, 17, '#ffd76a', 'left', 800);
     text(body, W / 2 - 306, 320 + i * 42, 13.5, '#cfd8ff', 'left', 550);
   });
 
-  addButton(W / 2 - 170, 492, 340, 60, '▶   BEGIN THE BATTLE', () => { sfx('phase'); setupBattle(); }, 'primary');
+  addButton(W / 2 - 170, 492, 340, 60, '▶   BEGIN THE CAMPAIGN', () => { sfx('phase'); startCampaign(); }, 'primary');
   addButton(W / 2 - 170, 566, 164, 44, hardMode ? '☠ Hard: ON' : '☠ Hard: OFF',
     () => { hardMode = !hardMode; sfx('select'); }, hardMode ? 'danger' : 'normal');
   addButton(W / 2 + 6, 566, 164, 44, showHelp ? '✕ Close help' : '? How to play',
@@ -1580,23 +1868,106 @@ function drawTitle() {
     panel(W / 2 - 430, 96, 860, 520, 'rgba(16,11,36,0.97)');
     shadowText('HOW TO PLAY', W / 2, 140, 38, '#ffd76a', 'center', 800);
     const help = [
+      'Three chapters: defend Ember Village, force the Cinder Ford,',
+      'then defeat the MAGMA TITAN. Levels & XP carry over; between',
+      'chapters guards mend half their HP and the fallen rise at 30%.',
       '1. Click a sky-guard with a ▼ marker. Blue tiles are its move range',
       '    (terrain costs movement); the red fringe is where it can strike.',
       '2. Click a blue tile to move, then Attack / Ability / Heal / Wait.',
-      '3. Click a highlighted foe to see the combat forecast — damage,',
-      '    hit %, crit %, and the counterattack — then STRIKE or go back.',
-      '4. Archers shoot 2-3 tiles, mages splash neighbours, healers mend.',
-      '    Abilities have cooldowns; kills earn XP and level-ups.',
-      '5. Press END TURN (or E). Enemies hunt your weakest guard.',
-      '    Reinforcements arrive on turn 4. Defeat the MAGMA TITAN to win!',
+      '    Changed your mind? Undo the move (U) before acting.',
+      '3. ⚑ Flanking: an ally directly across the foe gives +15 HIT, +2 DMG.',
+      '    The forecast shows it — and enemies flank you too.',
+      '4. Danger zone (G or Tab): every tile enemies can strike next turn.',
+      '5. Press END TURN (or E). Enemies hunt your weakest guard and',
+      '    reinforcements arrive mid-chapter. Defeat retries the chapter.',
       '',
-      'Keys: WASD / arrows move the cursor · Enter confirm · Esc cancel',
-      'F attack · H heal · Q ability · E end turn · R restart after battle',
+      'Keys: WASD / arrows cursor · Enter confirm · Esc back · F attack',
+      'H heal · Q ability · G danger zone · U undo move · E end turn',
     ];
-    help.forEach((line, i) => text(line, W / 2 - 360, 196 + i * 30, 17, '#f5eedd', 'left', 600));
-    addButton(W / 2 - 110, 540, 220, 48, 'Got it — to battle!', () => { showHelp = false; setupBattle(); }, 'primary');
+    help.forEach((line, i) => text(line, W / 2 - 360, 184 + i * 24, 15.5, '#f5eedd', 'left', 600));
+    addButton(W / 2 - 110, 540, 220, 48, 'Got it — to battle!', () => { showHelp = false; startCampaign(); }, 'primary');
   }
   text('Mouse + keyboard · synthesized sound · runs fully offline', W / 2, 652, 14, '#a9a2c4', 'center', 550);
+}
+
+// Chapter intro card over the chapter's own map: name, story, objective,
+// and the party as it enters (levels/HP carried from earlier chapters).
+function drawIntro() {
+  drawSkyBackdrop();
+  drawTopBar();
+  drawBoardScene();
+  drawSidePanel();
+  drawBottomBar();
+  ctx.fillStyle = 'rgba(16,10,34,0.58)';
+  ctx.fillRect(0, 0, W, H);
+  const ch = chapter();
+  panel(96, 104, 640, 512, 'rgba(22,16,46,0.97)', 'rgba(255,215,106,0.75)');
+  text('CHAPTER ' + (chapterIdx + 1) + ' OF 3', 416, 146, 16, '#ffb347', 'center', 900);
+  shadowText(ch.name, 416, 192, 46, '#ffd76a', 'center', 800);
+  ch.story.forEach((line, i) => text(line, 416, 232 + i * 26, 15.5, '#e8e2ff', 'center', 600));
+  rr(156, 292, 520, 40, 10);
+  ctx.fillStyle = 'rgba(150,60,25,0.85)'; ctx.fill();
+  ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 1.6; ctx.stroke();
+  text('◎  ' + ch.objective, 416, 313, 16.5, '#fff3d6', 'center', 850);
+  text('THE SKY-GUARDS', 416, 360, 13, '#ffd76a', 'center', 900);
+  party.forEach((u, i) => {
+    const col = i % 2, row = Math.floor(i / 2);
+    const rx = 136 + col * 292, ry = 376 + row * 44;
+    rr(rx, ry, 276, 36, 8);
+    ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fill();
+    ctx.fillStyle = CLASSES[u.cls].coat;
+    ctx.beginPath(); ctx.arc(rx + 20, ry + 18, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = CLASSES[u.cls].trim; ctx.lineWidth = 2; ctx.stroke();
+    text(u.name + ' · ' + CLASSES[u.cls].label, rx + 40, ry + 19, 14, '#ffffff', 'left', 750);
+    text('Lv ' + u.level + '  HP ' + u.hp + '/' + u.maxHp, rx + 264, ry + 19, 13, '#b8ffc9', 'right', 800);
+  });
+  text(chapterIdx === 0
+    ? '⚑ Flank foes between allies (+15 HIT, +2 DMG) · G danger zone · U undo move'
+    : 'Rested on the march: wounded mended half, the fallen rose at 30% HP.',
+    416, 522, 13.5, '#cfd8ff', 'center', 650);
+  addButton(256, 540, 320, 54, '▶   BEGIN CHAPTER ' + (chapterIdx + 1), () => beginChapter(), 'primary');
+}
+
+function drawChapterClear() {
+  drawSkyBackdrop();
+  drawTopBar();
+  drawBoardScene();
+  drawSidePanel();
+  drawBottomBar();
+  ctx.fillStyle = 'rgba(18,34,20,0.55)';
+  ctx.fillRect(0, 0, W, H);
+  if (rnd() < 0.5) {
+    particles.push({
+      x: rnd() * W, y: -8, vx: (rnd() - 0.5) * 1.2, vy: 1 + rnd() * 1.6,
+      life: 1.6, decay: 0.008, size: 3 + rnd() * 3,
+      colour: ['#ffd76a', '#7dffb0', '#ff9ec4', '#ffffff'][Math.floor(rnd() * 4)],
+    });
+  }
+  drawEffects();
+  panel(96, 120, 640, 480, 'rgba(22,36,24,0.97)', 'rgba(125,255,176,0.7)');
+  shadowText('⚑ CHAPTER ' + (chapterIdx + 1) + ' CLEAR!', 416, 186, 44, '#7dffb0', 'center', 800);
+  text(chapter().name + ' is safe. The banner marches on.', 416, 226, 17, '#f5eedd', 'center', 650);
+  const rows = [
+    ['Turns this chapter', turnNo],
+    ['Enemies defeated', stats.kills],
+    ['Guards fallen', stats.losses],
+    ['Campaign KOs so far', campaign.kills],
+    ['Campaign turns so far', campaign.turns],
+    ['Guards standing', aliveOf('player').length + ' / 6'],
+  ];
+  rows.forEach(([label, value], i) => {
+    const col = i % 2, row = Math.floor(i / 2);
+    const rx = 136 + col * 292, ry = 256 + row * 52;
+    rr(rx, ry, 276, 42, 8);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+    text(label, rx + 14, ry + 22, 13.5, '#cfd8ff', 'left', 650);
+    text('' + value, rx + 262, ry + 22, 17, '#ffffff', 'right', 850);
+  });
+  const next = CHAPTERS[chapterIdx + 1];
+  text('Next: Chapter ' + (chapterIdx + 2) + ' — ' + next.name, 416, 440, 17, '#ffd76a', 'center', 850);
+  text(next.objective, 416, 466, 14.5, '#e8e2ff', 'center', 650);
+  text('Guards mend half their HP; the fallen rise at 30%.', 416, 492, 13.5, '#9a94b0', 'center', 600);
+  addButton(246, 516, 340, 54, '▶   NEXT CHAPTER', () => nextChapter(), 'primary');
 }
 
 function drawEndScreen(won) {
@@ -1618,16 +1989,23 @@ function drawEndScreen(won) {
   drawEffects();
   panel(W / 2 - 330, 150, 660, 400, won ? 'rgba(22,36,24,0.96)' : 'rgba(40,18,26,0.96)',
     won ? 'rgba(125,255,176,0.7)' : 'rgba(255,140,120,0.7)');
-  shadowText(won ? '🏆 VICTORY!' : '💀 DEFEAT', W / 2, 216, 64, won ? '#7dffb0' : '#ff9a7a', 'center', 800);
-  text(won ? 'The Magma Titan crumbles. The Ember Banner still flies.'
-           : 'The banner falls… but sky-guards always rise again.',
-    W / 2, 266, 18, '#f5eedd', 'center', 650);
-  const rows = [
-    ['Turns taken', turnNo],
-    ['Enemies defeated', stats.kills + ' / ' + (stats.kills + aliveOf('enemy').length)],
+  shadowText(won ? '🏆 CAMPAIGN VICTORY!' : '💀 DEFEAT', W / 2, 216, won ? 52 : 64, won ? '#7dffb0' : '#ff9a7a', 'center', 800);
+  text(won ? 'Village held, river forced, Titan fallen. The Ember Banner still flies.'
+           : 'Chapter ' + (chapterIdx + 1) + ' — ' + chapter().name + ' — has fallen. Retry it, guards.',
+    W / 2, 266, 17, '#f5eedd', 'center', 650);
+  const rows = won ? [
+    ['Campaign turns', campaign.turns],
+    ['Enemies defeated', campaign.kills],
+    ['Guards fallen (total)', campaign.losses],
     ['Guards standing', aliveOf('player').length + ' / 6'],
+    ['Damage dealt', campaign.damage],
+    ['HP mended', campaign.heals],
+  ] : [
+    ['Chapter', (chapterIdx + 1) + ' / 3 — ' + chapter().name],
+    ['Turns survived', turnNo],
+    ['Enemies defeated', stats.kills],
+    ['Campaign KOs so far', campaign.kills],
     ['Damage dealt', stats.damage],
-    ['HP mended', stats.heals],
     ['Difficulty', hardMode ? 'Hard' : 'Normal'],
   ];
   rows.forEach(([label, value], i) => {
@@ -1638,13 +2016,43 @@ function drawEndScreen(won) {
     text(label, rx + 16, ry + 22, 15, '#cfd8ff', 'left', 650);
     text('' + value, rx + 264, ry + 22, 18, '#ffffff', 'right', 850);
   });
-  addButton(W / 2 - 260, 486, 250, 52, '↻  PLAY AGAIN', () => setupBattle(), 'primary');
+  if (won) {
+    addButton(W / 2 - 260, 486, 250, 52, '↻  NEW CAMPAIGN', () => startCampaign(), 'primary');
+  } else {
+    addButton(W / 2 - 260, 486, 250, 52, '↻  RETRY CHAPTER ' + (chapterIdx + 1), () => retryChapter(), 'primary');
+  }
   addButton(W / 2 + 10, 486, 250, 52, '⌂  Title screen', () => { screen = 'title'; stageTitleUnits(); }, 'normal');
 }
 
 // ---------- command flow ----------------------------------------------------
 function deselect() {
   selected = null; mode = 'idle'; moveTiles = new Map(); targetTiles = []; forecast = null;
+}
+const canUndo = () => !!(undoInfo && selected === undoInfo.unit && !undoInfo.unit.acted &&
+  phase === 'player' && !busy && !forecast && screen === 'battle');
+// Undo a move before the unit acts: back to its start tile, movement
+// choices reopen. Once it attacks/heals/waits, the move is committed.
+function undoMove() {
+  if (!canUndo()) return false;
+  const u = undoInfo.unit;
+  u.x = u.px = undoInfo.x;
+  u.y = u.py = undoInfo.y;
+  u.moved = false; u.moveDist = 0;
+  undoInfo = null;
+  mode = 'idle'; targetTiles = []; forecast = null;
+  moveTiles = reachable(u);
+  cursor = { x: u.x, y: u.y };
+  log(u.name + ' steps back — move undone.');
+  sfx('select');
+  announce(u.name + ' move undone.');
+  return true;
+}
+// Esc / right-click step back one level: forecast, targeting, the move
+// itself, then selection.
+function stepBack() {
+  if (forecast) { forecast = null; mode = 'target'; }
+  else if (mode === 'target' || mode === 'ability') { mode = 'moved'; targetTiles = []; }
+  else if (!undoMove()) deselect();
 }
 function selectUnit(u) {
   selected = u;
@@ -1704,6 +2112,7 @@ async function handleTile(x, y) {
     const node = moveTiles.get(key(x, y));
     if (node.path.length > 1) {
       const u = selected;
+      undoInfo = { unit: u, x: u.x, y: u.y };
       await animateMove(u, node.path);
       selected = u;
       mode = 'moved';
@@ -1715,6 +2124,7 @@ async function handleTile(x, y) {
       else if (u.cls === 'healer' && targetsFrom(u, u.x, u.y, 'heal').length) {
         mode = 'ability'; targetTiles = targetsFrom(u, u.x, u.y, 'heal');
       }
+      checkEnd();   // seizing the far bastion can end chapter 2 mid-move
       return;
     }
   }
@@ -1768,20 +2178,30 @@ canvas.addEventListener('pointerdown', ev => {
 });
 canvas.addEventListener('contextmenu', ev => {
   ev.preventDefault();
-  if (forecast) { forecast = null; mode = 'target'; }
-  else if (mode === 'target' || mode === 'ability') { mode = 'moved'; targetTiles = []; }
-  else deselect();
+  if (screen === 'battle') stepBack();
 });
 
 addEventListener('keydown', ev => {
   const k = ev.key.toLowerCase();
-  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) ev.preventDefault();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) ev.preventDefault();
   if (screen === 'title') {
-    if (k === 'enter' || k === ' ') setupBattle();
+    if (k === 'enter' || k === ' ') startCampaign();
     return;
   }
-  if (screen === 'victory' || screen === 'defeat') {
-    if (k === 'r' || k === 'enter') setupBattle();
+  if (screen === 'intro') {
+    if (k === 'enter' || k === ' ') beginChapter();
+    return;
+  }
+  if (screen === 'chapterclear') {
+    if (k === 'enter' || k === ' ') nextChapter();
+    return;
+  }
+  if (screen === 'victory') {
+    if (k === 'r' || k === 'enter') startCampaign();
+    return;
+  }
+  if (screen === 'defeat') {
+    if (k === 'r' || k === 'enter') retryChapter();
     return;
   }
   if (busy || phase !== 'player') return;
@@ -1792,12 +2212,11 @@ addEventListener('keydown', ev => {
   else if (k === 'f') { if (selected) enterTargetMode(selected.cls === 'healer' ? 'heal' : 'attack'); }
   else if (k === 'h') { if (selected && selected.cls === 'healer') enterTargetMode('heal'); }
   else if (k === 'q') { if (selected) enterTargetMode('ability'); }
+  else if (k === 'g' || k === 'tab') { showDanger = !showDanger; sfx('select'); }
+  else if (k === 'u') undoMove();
   else if (k === 'e') endPlayerTurn();
-  else if (k === 'escape') {
-    if (forecast) { forecast = null; mode = 'target'; }
-    else if (mode === 'target' || mode === 'ability') { mode = 'moved'; targetTiles = []; }
-    else deselect();
-  } else if (k === 'enter' || k === ' ') {
+  else if (k === 'escape') stepBack();
+  else if (k === 'enter' || k === ' ') {
     if (forecast) resolveCombat(forecast);
     else handleTile(cursor.x, cursor.y);
   }
@@ -1807,66 +2226,84 @@ addEventListener('keydown', ev => {
 
 // ---------- staging for screenshots & first paint ---------------------------
 function stageTitleUnits() {
-  // A dressed battlefield behind the title: guards west, host east.
-  setupBattleSilent();
+  // Cover art: the chapter 3 bastion, guards advanced, Titan looming east.
+  party = freshParty();
+  enterChapter(2, false);
   screen = 'title';
   banner = null;
+  const spots = [[5, 3], [6, 5], [4, 1], [5, 2], [4, 4], [6, 3]];
+  party.forEach((u, i) => { u.x = u.px = spots[i][0]; u.y = u.py = spots[i][1]; });
 }
-function setupBattleSilent() {
-  const keepScreen = screen;
-  setupBattle();
-  screen = keepScreen;
-  banner = null;
+function placeParty(spots) {
+  party.forEach((u, i) => { u.x = u.px = spots[i][0]; u.y = u.py = spots[i][1]; });
 }
 function stageShot(name) {
-  setupBattle();
-  banner = null;
+  party = freshParty();
+  campaign = { turns: 0, kills: 0, losses: 0, heals: 0, damage: 0 };
+  showDanger = false;
   if (name === 'title') {
-    screen = 'title';
-    // advance a few guards so the cover art shows a battle joined
-    const wren = units[1], bram = units[5], alden = units[0];
-    wren.x = wren.px = 4; wren.y = wren.py = 5;
-    bram.x = bram.px = 4; bram.y = bram.py = 3;
-    alden.x = alden.px = 3; alden.y = alden.py = 4;
-    units[10].hp = 19; units[13].hp = 41;
+    stageTitleUnits();
+  } else if (name === 'intro') {
+    enterChapter(0, false);
   } else if (name === 'battle') {
-    turnNo = 3;
-    const pos = [[4, 3], [5, 5], [3, 1], [2, 2], [2, 4], [5, 3]];
-    units.slice(0, 6).forEach((u, i) => { u.x = u.px = pos[i][0]; u.y = u.py = pos[i][1]; });
-    units[6].x = units[6].px = 7; units[6].y = units[6].py = 3; units[6].hp = 22;
-    units[9].x = units[9].px = 9; units[9].y = units[9].py = 2; units[9].hp = 29;
-    units[2].hp = 15; units[0].hp = 24;
-    logLines = ['Talia looses an arrow — Brute takes 7.', '— Turn 3: your move. —', 'Wren can reach the bridge!'];
-    selectUnit(units[1]);                    // cavalry: big blue range
-    cursor = { x: 7, y: 5 };
-    hover = { px: BX + 7 * TILE + 34, py: BY + 5 * TILE + 34 };
+    // Chapter 2 at the bridges, danger zone lit, cavalry ready to charge.
+    enterChapter(1, false);
+    screen = 'battle'; banner = null; turnNo = 3;
+    placeParty([[4, 3], [4, 2], [3, 1], [2, 2], [2, 4], [4, 4]]);
+    party[0].hp = 29; party[2].hp = 20;
+    units[6].hp = 24; units[8].hp = 31;
+    stats.kills = 1;
+    showDanger = true;
+    logLines = ['Danger zone lit — the bridges are covered!', '— Turn 3: your move. —', 'Wren eyes the north bridge…'];
+    selectUnit(party[1]);
+    cursor = { x: 6, y: 2 };
+    hover = { px: BX + 6 * TILE + 34, py: BY + 2 * TILE + 34 };
   } else if (name === 'forecast') {
-    turnNo = 5;
-    const pos = [[8, 2], [7, 5], [6, 1], [9, 2], [6, 4], [8, 4]];
-    units.slice(0, 6).forEach((u, i) => { u.x = u.px = pos[i][0]; u.y = u.py = pos[i][1]; });
-    units[0].hp = 21; units[3].hp = 14; units[1].hp = 18;
-    units[13].hp = 33;                       // titan wounded
-    units[6].hp = 12; units[9].hp = 17;
-    units[6].x = units[6].px = 9; units[6].y = units[6].py = 4;
-    selected = units[3];                     // Orin the mage
-    selected.moveDist = 3;
-    moveTiles = new Map([[key(9, 2), { x: 9, y: 2, cost: 0, path: [{ x: 9, y: 2 }] }]]);
-    forecast = buildForecast(units[3], boss(), 'ability');
+    // Chapter 3: Orin strikes the Titan while Bram pins it from behind —
+    // a textbook flank, forecast and all.
+    enterChapter(2, false);
+    screen = 'battle'; banner = null; turnNo = 5;
+    placeParty([[8, 2], [7, 5], [6, 1], [9, 3], [6, 4], [11, 3]]);
+    party[0].hp = 24; party[3].hp = 16; party[1].hp = 21; party[5].hp = 26;
+    boss().hp = 34;
+    units[6].hp = 19; units[7].hp = 14;
+    units[6].x = units[6].px = 7; units[6].y = units[6].py = 2;
+    stats.kills = 2;
+    selected = party[3];
+    selected.moveDist = 2;
+    moveTiles = new Map([[key(9, 3), { x: 9, y: 3, cost: 0, path: [{ x: 9, y: 3 }] }]]);
+    forecast = buildForecast(party[3], boss(), 'attack');
     mode = 'forecast';
-    cursor = { x: 11, y: 1 };
-    logLines = ['Orin channels Ember Nova…', 'The Titan is wounded — finish it!', 'Mira mends Alden for 9 HP.'];
-    const c = tileCentre(11, 1);
-    burst(c.x, c.y - 20, ['#ffb347', '#ff7a2f', '#ffe9a8'], 30, 3);
-    floatText(c.x - 120, c.y + 6, 'EMBER NOVA!', '#ffb347', true);
-  } else if (name === 'victory') {
-    turnNo = 7;
-    const pos = [[9, 2], [8, 4], [7, 1], [8, 3], [7, 4], [9, 3]];
-    units.slice(0, 6).forEach((u, i) => { u.x = u.px = pos[i][0]; u.y = u.py = pos[i][1]; });
-    units[0].hp = 17; units[1].hp = 12; units[2].hp = 15; units[3].hp = 9; units[5].hp = 20;
+    cursor = { x: 10, y: 3 };
+    logLines = ['Bram pins the Titan — Orin has the flank!', 'The Titan is wounded — finish it!', 'Mira mends Alden for 9 HP.'];
+    const c = tileCentre(10, 3);
+    burst(c.x, c.y - 20, ['#ffb347', '#ff7a2f', '#ffe9a8'], 26, 3);
+  } else if (name === 'clear') {
+    enterChapter(0, false);
+    screen = 'chapterclear'; banner = null; turnNo = 6;
+    placeParty([[6, 3], [7, 5], [5, 1], [5, 2], [4, 4], [7, 3]]);
+    party[0].hp = 22; party[3].hp = 13;
     for (const u of units) if (u.side === 'enemy') { u.alive = false; u.hp = 0; }
-    stats = { kills: 9, losses: 0, heals: 27, damage: 214 };
-    screen = 'victory';
-    logLines = ['MAGMA TITAN is defeated!', 'Orin reaches level 5!'];
+    stats = { kills: 9, losses: 0, heals: 18, damage: 164 };
+    campaign = { turns: 6, kills: 9, losses: 0, heals: 18, damage: 164 };
+    logLines = ['Dawn breaks — the raiders retreat.'];
+  } else if (name === 'defeat') {
+    enterChapter(1, false);
+    screen = 'defeat'; banner = null; turnNo = 4;
+    for (const u of party) { u.alive = false; u.hp = 0; }
+    stats = { kills: 3, losses: 6, heals: 12, damage: 98 };
+    campaign = { turns: 6, kills: 12, losses: 0, heals: 30, damage: 262 };
+    logLines = ['The banner falls at the ford…'];
+  } else if (name === 'victory') {
+    enterChapter(2, false);
+    screen = 'victory'; banner = null; turnNo = 6;
+    placeParty([[9, 2], [8, 4], [7, 1], [9, 3], [7, 4], [11, 3]]);
+    party[0].hp = 19; party[1].hp = 14; party[2].hp = 18; party[3].hp = 11; party[5].hp = 22;
+    party.forEach(u => { u.level = 5; });
+    for (const u of units) if (u.side === 'enemy') { u.alive = false; u.hp = 0; }
+    stats = { kills: 5, losses: 1, heals: 31, damage: 186 };
+    campaign = { turns: 17, kills: 19, losses: 2, heals: 74, damage: 512 };
+    logLines = ['MAGMA TITAN is defeated!', 'The Ember Banner still flies.'];
   }
 }
 
@@ -1885,6 +2322,10 @@ function frame(ts) {
 
   if (screen === 'title') {
     drawTitle();
+  } else if (screen === 'intro') {
+    drawIntro();
+  } else if (screen === 'chapterclear') {
+    drawChapterClear();
   } else if (screen === 'victory' || screen === 'defeat') {
     drawEndScreen(screen === 'victory');
   } else {
@@ -1922,11 +2363,26 @@ requestAnimationFrame(frame);
 window.__ember = {
   state: () => ({
     screen, phase, turnNo, busy, mode,
+    chapter: chapterIdx + 1, chapterName: chapter().name,
+    objective: chapter().objective,
     players: aliveOf('player').length, enemies: aliveOf('enemy').length,
     selected: selected ? selected.name : null,
     forecast: !!forecast,
+    flank: !!(forecast && forecast.main.flank),
+    danger: showDanger, dangerTiles: showDanger ? dangerTiles().size : 0,
+    canUndo: canUndo(),
+    campaign: { ...campaign },
+    party: party.map(u => ({ name: u.name, level: u.level, hp: u.hp, maxHp: u.maxHp, alive: u.alive, x: u.x, y: u.y })),
+    foes: aliveOf('enemy').map(u => ({ name: u.name, cls: u.cls, hp: u.hp, x: u.x, y: u.y })),
   }),
   start: () => setupBattle(),
+  startCampaign: () => startCampaign(),
+  begin: () => beginChapter(),
+  next: () => nextChapter(),
+  retry: () => retryChapter(),
+  gotoChapter: i => { enterChapter(i, false); beginChapter(); },
+  undo: () => undoMove(),
+  toggleDanger: () => { showDanger = !showDanger; return showDanger; },
   tile: (x, y) => handleTile(x, y),
   endTurn: () => endPlayerTurn(),
 };
